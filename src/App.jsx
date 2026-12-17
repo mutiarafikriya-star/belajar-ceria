@@ -8,6 +8,10 @@ import Lesson from './pages/Lesson';
 import MobilePay from './pages/MobilePay';
 import Progress from './pages/Progress';
 import Profile from './pages/Profile';
+import QnA from './pages/QnA';
+import OfflineAccessGate from './components/OfflineAccessGate';
+import SingleTabGuard from './components/SingleTabGuard';
+import StudyBot from './components/StudyBot';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -22,17 +26,21 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <PremiumProvider>
+          <OfflineAccessGate />
+          <SingleTabGuard />
           <ScrollToTop />
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/lesson/:subjectId" element={<Lesson />} />
             <Route path="/lesson/:subjectId/:topicIndex" element={<Lesson />} />
+            <Route path="/tanya-jawab" element={<QnA />} />
             <Route path="/bayar" element={<MobilePay />} />
             <Route path="/progres" element={<Progress />} />
             <Route path="/profil" element={<Profile />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <StudyBot />
         </PremiumProvider>
       </AuthProvider>
     </BrowserRouter>

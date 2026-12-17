@@ -1,17 +1,61 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { questionSets } from '../data/subjects';
 import { useAuth } from '../context/AuthContext';
-import { playTone, successChime } from '../lib/sfx';
+import { useSettings } from '../lib/settings';
 import Icon from './Icon';
 
-const TOTAL = 15;
-const normalized = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
+const normalize = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
+const isOptionsType = (question) => Array.isArray(question.options);
+const isMatchType = (question) => question.type === 'Menjodohkan';
+const isOrderType = (question) => question.type === 'Susun kata';
+const isAnswered = (value) =>
+  value && typeof value === 'object' ? Object.keys(value).length > 0 : String(value ?? '').trim() !== '';
+
+const pairsToText = (pairs) => Object.entries(pairs || {}).map(([left, right]) => `${left} → ${right}`).join('; ');
+
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/** Menilai jawaban untuk semua tipe soal (pilihan ganda, isian, susun kata, menjodohkan). */
+function isCorrect(question, given) {
+  if (isMatchType(question)) {
+    if (!given || typeof given !== 'object') return false;
+    const keys = Object.keys(question.answer);
+    return keys.length > 0 && keys.every((key) => normalize(given[key]) === normalize(question.answer[key]));
+  }
+  if (isOptionsType(question)) return String(given ?? '') === String(question.answer);
+  return normalize(given) === normalize(question.answer);
+}
+
+function describeGiven(question, given) {
+  if (!isAnswered(given)) return 'Belum dijawab';
+  if (isMatchType(question)) return pairsToText(given);
+  return String(Array.isArray(given) ? given.join(' ') : given);
+}
+
+function describeAnswer(question) {
+  if (isMatchType(question)) return pairsToText(question.answer);
+  return String(question.answer);
+}
 
 function buildReview(questions, answers) {
   const review = questions.map((question, index) => {
-    const given = String(answers[index] ?? '').trim();
-    const correct = question.options ? given === question.answer : normalized(given) === normalized(question.answer);
-    return { question: question.question, given, answer: question.answer, correct, explanation: question.explanation, type: question.type };
+    const given = answers[index] ?? '';
+    const correct = isCorrect(question, given);
+    return {
+      question: question.question,
+      given: describeGiven(question, given),
+      answer: describeAnswer(question),
+      correct,
+      explanation: question.explanation,
+      type: question.type,
+    };
   });
   const correctCount = review.filter((item) => item.correct).length;
   const score = Math.round((correctCount / questions.length) * 100);
@@ -20,21 +64,29 @@ function buildReview(questions, answers) {
 }
 
 export default function Quiz({ subject, topicIndex, onExit }) {
-  const { progress, saveDraft, recordRun, grade } = useAuth();
-  const questions = questionSets[subject.id];
+  const { progress, saveDraft, recordRun, grade, user } = useAuth();
+  const [settings] = useSettings(user?.id);
+  const questions = useMemo(() => questionSets[subject.id], [subject.id]);
+  const total = questions.length;
+  const timeLimit = settings.answerTimeSeconds;
+
   const resume = useRef(
     progress.draft && progress.draft.subjectId === subject.id && progress.draft.topicIndex === topicIndex
       ? progress.draft
       : null,
   );
 
-  const [index, setIndex] = useState(Math.min(resume.current?.questionIndex ?? 0, TOTAL - 1));
+  const [index, setIndex] = useState(Math.min(resume.current?.questionIndex ?? 0, total - 1));
   const [answers, setAnswers] = useState(resume.current?.answers ?? {});
+  const [expired, setExpired] = useState({});
+  const [remaining, setRemaining] = useState(timeLimit);
+  const [activePair, setActivePair] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState(null);
 
   const question = questions[index];
-  const answeredCount = useMemo(() => Object.values(answers).filter((value) => String(value).trim() !== '').length, [answers]);
+  const answeredCount = useMemo(() => Object.values(answers).filter(isAnswered).length, [answers]);
+  const locked = Boolean(expired[index]) || Boolean(result);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -45,19 +97,14 @@ export default function Quiz({ subject, topicIndex, onExit }) {
     saveDraft({ subjectId: subject.id, topicIndex, questionIndex: nextIndex, answers: nextAnswers });
   }
 
-  function selectOption(option) {
-    if (result) return;
-    playTone(760, 0.08, 0.012);
-    commit({ ...answers, [index]: option });
-  }
-
   function move(step) {
-    const next = Math.max(0, Math.min(TOTAL - 1, index + step));
+    const next = Math.max(0, Math.min(total - 1, index + step));
+    setActivePair(null);
     setIndex(next);
     saveDraft({ subjectId: subject.id, topicIndex, questionIndex: next, answers });
   }
 
-  function submit() {
+  const submit = useCallback(() => {
     const { review, correctCount, score, stars } = buildReview(questions, answers);
     const run = {
       id: Date.now(),
@@ -73,15 +120,105 @@ export default function Quiz({ subject, topicIndex, onExit }) {
       review,
     };
     recordRun(run, `${subject.id}-${topicIndex}`);
-    successChime();
     setConfirming(false);
     setResult(run);
+  }, [answers, grade, questions, recordRun, subject, topicIndex]);
+
+
+  // Timer per soal: durasi diatur klien di halaman Profil (poin 6).
+  const moveRef = useRef(move);
+  moveRef.current = move;
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+
+  useEffect(() => {
+    if (result) return undefined;
+    if (!timeLimit) {
+      setRemaining(0);
+      return undefined;
+    }
+    if (expired[index]) return undefined;
+    setRemaining(timeLimit);
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      const left = Math.max(0, timeLimit - Math.floor((Date.now() - startedAt) / 1000));
+      setRemaining(left);
+      if (left <= 0) {
+        clearInterval(timer);
+        setExpired((current) => ({ ...current, [index]: true }));
+        if (index < total - 1) moveRef.current(1);
+        else submitRef.current();
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [index, timeLimit, result, expired, total]);
+
+  function selectOption(option) {
+    if (locked) return;
+    commit({ ...answers, [index]: option });
+  }
+
+  function setText(value) {
+    if (locked) return;
+    commit({ ...answers, [index]: value });
+  }
+
+  // --- Susun kata ---
+  const chosenWords =
+    isOrderType(question) && typeof answers[index] === 'string' && answers[index] ? answers[index].split(' ') : [];
+  const availableWords = useMemo(() => {
+    if (!isOrderType(question)) return [];
+    const pool = [...question.words];
+    chosenWords.forEach((word) => {
+      const at = pool.indexOf(word);
+      if (at >= 0) pool.splice(at, 1);
+    });
+    return pool;
+  }, [question, answers[index]]);
+
+  function pickWord(word) {
+    if (locked) return;
+    setText([...chosenWords, word].join(' '));
+  }
+
+  function removeWord(position) {
+    if (locked) return;
+    const next = [...chosenWords];
+    next.splice(position, 1);
+    setText(next.join(' '));
+  }
+
+  // --- Menjodohkan ---
+  const mapping = isMatchType(question) && answers[index] && typeof answers[index] === 'object' ? answers[index] : {};
+  const rightOptions = useMemo(
+    () => (isMatchType(question) ? shuffle(question.pairs.map((pair) => pair.right)) : []),
+    [question],
+  );
+  const usedRight = Object.values(mapping);
+
+  function choosePair(right) {
+    if (locked || !activePair) return;
+    const next = { ...mapping };
+    Object.keys(next).forEach((key) => {
+      if (next[key] === right) delete next[key];
+    });
+    next[activePair] = right;
+    commit({ ...answers, [index]: next });
+    setActivePair(null);
+  }
+
+  function resetPairs() {
+    if (locked) return;
+    commit({ ...answers, [index]: {} });
+    setActivePair(null);
   }
 
   function restart() {
     setResult(null);
     setIndex(0);
     setAnswers({});
+    setExpired({});
+    setActivePair(null);
     saveDraft({ subjectId: subject.id, topicIndex, questionIndex: 0, answers: {} });
   }
 
@@ -89,23 +226,36 @@ export default function Quiz({ subject, topicIndex, onExit }) {
     return <QuizResult run={result} onRetry={restart} onExit={onExit} />;
   }
 
-  const progressPercent = ((index + 1) / TOTAL) * 100;
+  const progressPercent = ((index + 1) / total) * 100;
   const showArt = subject.id === 'matematika' && question.type === 'Soal cerita';
+  const timerWarning = timeLimit > 0 && remaining <= 10;
 
   return (
     <section className="fade-in mx-auto max-w-5xl">
-      <div className="mx-auto mb-5 flex max-w-4xl items-center justify-between gap-3 rounded-[1.5rem] bg-white px-4 py-4 shadow-card sm:px-7">
+      <div className="mx-auto mb-5 flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-[1.5rem] bg-white px-4 py-4 shadow-card sm:px-7">
         <div className="flex min-w-0 items-center gap-3">
           <span className="rounded-full bg-[#e6deff] px-3 py-2 text-xs font-extrabold text-purple sm:text-sm">
             {subject.name} · Kelas {grade}
           </span>
           <p className="whitespace-nowrap font-display text-sm font-bold text-ink sm:text-lg">
-            Soal {index + 1} <span className="text-muted">dari {TOTAL}</span>
+            Soal {index + 1} <span className="text-muted">dari {total}</span>
           </p>
         </div>
-        <span className="hidden items-center gap-1.5 rounded-full bg-yellow px-3 py-2 text-sm font-extrabold text-[#705b00] sm:inline-flex">
-          <Icon name="emoji_events" className="text-[19px]" /> Semangat!
-        </span>
+        {timeLimit > 0 ? (
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-extrabold ${
+              timerWarning ? 'bg-[#ffe4e9] text-[#c0325a]' : 'bg-yellow text-[#705b00]'
+            }`}
+            title={`Waktu menjawab ${timeLimit} detik per soal`}
+          >
+            <Icon name="timer" className="text-[19px]" />
+            {expired[index] ? 'Waktu habis' : `${remaining} detik`}
+          </span>
+        ) : (
+          <span className="hidden items-center gap-1.5 rounded-full bg-yellow px-3 py-2 text-sm font-extrabold text-[#705b00] sm:inline-flex">
+            <Icon name="emoji_events" className="text-[19px]" /> Semangat!
+          </span>
+        )}
       </div>
 
       <div className="mx-auto max-w-4xl rounded-full bg-[#e6deff] p-1">
@@ -113,7 +263,7 @@ export default function Quiz({ subject, topicIndex, onExit }) {
       </div>
       <div className="mx-auto mt-2 flex max-w-4xl items-center justify-between px-1 text-xs font-extrabold text-muted">
         <span>Perjalanan soal</span>
-        <span>{answeredCount} / {TOTAL} dijawab</span>
+        <span>{answeredCount} / {total} dijawab</span>
       </div>
 
       <div className="mx-auto mt-5 grid max-w-4xl overflow-hidden rounded-[2rem] bg-white shadow-card lg:grid-cols-[230px_1fr]">
@@ -135,7 +285,12 @@ export default function Quiz({ subject, topicIndex, onExit }) {
         <div className="p-5 sm:p-8">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold" style={{ background: subject.pale, color: subject.color }}>
-              <Icon name={question.type === 'Soal cerita' ? 'menu_book' : 'quiz'} className="text-[17px]" />
+              <Icon
+                name={
+                  isMatchType(question) ? 'link' : isOrderType(question) ? 'reorder' : question.type === 'Soal cerita' ? 'menu_book' : 'quiz'
+                }
+                className="text-[17px]"
+              />
               {question.type.toUpperCase()}
             </span>
             <button type="button" onClick={onExit} className="rounded-full px-3 py-2 text-xs font-extrabold text-muted hover:bg-canvas">
@@ -152,7 +307,14 @@ export default function Quiz({ subject, topicIndex, onExit }) {
 
           <h1 className="mt-4 font-display text-xl font-bold leading-8 text-ink sm:text-2xl">{question.question}</h1>
 
-          {question.options ? (
+          {expired[index] && (
+            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#ffe4e9] px-3 py-1.5 text-xs font-extrabold text-[#c0325a]">
+              <Icon name="hourglass_disabled" className="text-[16px]" /> Waktu soal ini habis, jawaban tidak bisa diubah.
+            </p>
+          )}
+
+
+          {isOptionsType(question) && (
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {question.options.map((option, i) => {
                 const selected = answers[index] === option;
@@ -161,7 +323,8 @@ export default function Quiz({ subject, topicIndex, onExit }) {
                     key={option}
                     type="button"
                     onClick={() => selectOption(option)}
-                    className={`flex min-h-[66px] items-center gap-4 rounded-[1.4rem] border-2 px-4 py-3 text-left font-extrabold transition ${
+                    disabled={locked}
+                    className={`flex min-h-[66px] items-center gap-4 rounded-[1.4rem] border-2 px-4 py-3 text-left font-extrabold transition disabled:cursor-not-allowed ${
                       selected
                         ? 'border-purple bg-purple text-white shadow-[0_5px_0_#491cc5]'
                         : 'border-[#eee5ff] bg-[#f7f1ff] text-ink shadow-[0_4px_0_#e2d9f1] hover:border-purple/40'
@@ -180,7 +343,102 @@ export default function Quiz({ subject, topicIndex, onExit }) {
                 );
               })}
             </div>
-          ) : (
+          )}
+
+          {isOrderType(question) && (
+            <div className="mt-6">
+              <p className="text-xs font-extrabold text-muted">Ketuk kata sesuai urutan yang benar.</p>
+              <div className="mt-2 flex min-h-[74px] flex-wrap items-start gap-2 rounded-[1.4rem] border-2 border-dashed border-purple-200 bg-[#faf8ff] p-3">
+                {chosenWords.length === 0 && (
+                  <span className="px-1 py-2 text-sm font-semibold text-[#aaa5b7]">Jawabanmu akan muncul di sini…</span>
+                )}
+                {chosenWords.map((word, position) => (
+                  <button
+                    key={`${word}-${position}`}
+                    type="button"
+                    onClick={() => removeWord(position)}
+                    disabled={locked}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-purple px-3.5 py-2 text-sm font-extrabold text-white shadow-[0_3px_0_#491cc5] disabled:cursor-not-allowed"
+                  >
+                    {word}
+                    <Icon name="close" className="text-[15px]" />
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {availableWords.map((word, i) => (
+                  <button
+                    key={`${word}-${i}`}
+                    type="button"
+                    onClick={() => pickWord(word)}
+                    disabled={locked}
+                    className="rounded-full border-2 border-purple-100 bg-white px-4 py-2.5 text-sm font-extrabold text-purple shadow-[0_3px_0_#e8def9] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isMatchType(question) && (
+            <div className="mt-6">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-muted">Ketuk kotak kiri, lalu pilih pasangannya di kanan.</p>
+                {Object.keys(mapping).length > 0 && (
+                  <button type="button" onClick={resetPairs} disabled={locked} className="text-[11px] font-extrabold text-muted underline">
+                    Ulang
+                  </button>
+                )}
+              </div>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="space-y-2">
+                  {question.pairs.map((pair) => {
+                    const value = mapping[pair.left];
+                    const active = activePair === pair.left;
+                    return (
+                      <button
+                        key={pair.left}
+                        type="button"
+                        onClick={() => setActivePair(active ? null : pair.left)}
+                        disabled={locked}
+                        className={`flex w-full items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-3 text-left text-sm font-extrabold transition disabled:cursor-not-allowed ${
+                          active
+                            ? 'border-purple bg-purple text-white'
+                            : value
+                              ? 'border-green/40 bg-[#f5ffef] text-ink'
+                              : 'border-[#eee5ff] bg-[#f7f1ff] text-ink'
+                        }`}
+                      >
+                        <span>{pair.left}</span>
+                        <span className={`text-xs ${active ? 'text-white/80' : 'text-muted'}`}>{value || 'pilih…'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap content-start gap-2">
+                  {rightOptions.map((right) => {
+                    const used = usedRight.includes(right);
+                    return (
+                      <button
+                        key={right}
+                        type="button"
+                        onClick={() => choosePair(right)}
+                        disabled={locked || used || !activePair}
+                        className={`rounded-full px-3.5 py-2.5 text-xs font-extrabold transition ${
+                          used ? 'bg-[#f0ecf7] text-[#b3adc2]' : 'bg-white text-purple shadow-[0_3px_0_#e8def9] disabled:opacity-60'
+                        }`}
+                      >
+                        {right}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!isOptionsType(question) && !isOrderType(question) && !isMatchType(question) && (
             <div className="mt-7">
               <label htmlFor="short-answer" className="mb-2 block text-sm font-extrabold text-muted">
                 Tulis jawabanmu di sini
@@ -188,11 +446,17 @@ export default function Quiz({ subject, topicIndex, onExit }) {
               <input
                 id="short-answer"
                 value={answers[index] || ''}
-                onChange={(event) => commit({ ...answers, [index]: event.target.value })}
+                onChange={(event) => setText(event.target.value)}
+                disabled={locked}
                 placeholder="Ketik jawaban..."
                 autoComplete="off"
-                className="focus-ring h-14 w-full rounded-2xl border-2 border-purple-100 px-4 text-lg font-bold text-ink placeholder:text-[#aaa5b7]"
+                className="focus-ring h-14 w-full rounded-2xl border-2 border-purple-100 px-4 text-lg font-bold text-ink placeholder:text-[#aaa5b7] disabled:bg-canvas"
               />
+              {question.hint && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-muted">
+                  <Icon name="lightbulb" className="text-[16px] text-[#d9a400]" /> Petunjuk: {question.hint}
+                </p>
+              )}
             </div>
           )}
 
@@ -206,7 +470,7 @@ export default function Quiz({ subject, topicIndex, onExit }) {
               <Icon name="arrow_back" className="text-[20px]" />
               <span>Sebelumnya</span>
             </button>
-            {index === TOTAL - 1 ? (
+            {index === total - 1 ? (
               <button
                 type="button"
                 onClick={() => setConfirming(true)}
@@ -228,7 +492,8 @@ export default function Quiz({ subject, topicIndex, onExit }) {
       </div>
 
       <p className="mt-4 text-center text-sm font-bold text-muted">
-        Jawabanmu tersimpan saat berpindah soal. Kamu bisa meninjaunya sebelum selesai.
+        Jawabanmu tersimpan saat berpindah soal.
+        {timeLimit > 0 ? ` Waktu menjawab ${timeLimit} detik per soal (atur di Profil).` : ' Waktu menjawab tanpa batas (atur di Profil).'}
       </p>
 
       {confirming && (
@@ -246,8 +511,8 @@ export default function Quiz({ subject, topicIndex, onExit }) {
               <div className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-[#fff7d5] text-4xl">🎉</div>
               <h2 id="submit-title" className="mt-4 font-display text-2xl font-bold">Sudah selesai?</h2>
               <p className="mt-2 font-semibold leading-6 text-muted">
-                {TOTAL - answeredCount > 0
-                  ? `Masih ada ${TOTAL - answeredCount} soal kosong. Jawaban kosong dihitung salah, ya.`
+                {total - answeredCount > 0
+                  ? `Masih ada ${total - answeredCount} soal kosong. Jawaban kosong dihitung salah, ya.`
                   : 'Keren! Semua soal sudah kamu jawab.'}{' '}
                 Setelah dikirim, jawaban akan diperiksa.
               </p>
@@ -380,7 +645,7 @@ function QuizResult({ run, onRetry, onExit }) {
                 <span className="mt-1 text-muted transition group-open:rotate-180">⌄</span>
               </summary>
               <div className="ml-11 mt-3 border-t border-black/5 pt-3 text-sm font-semibold leading-6 text-muted">
-                <p>Jawabanmu: <strong className={item.correct ? 'text-[#328500]' : 'text-[#d64b78]'}>{item.given || 'Belum dijawab'}</strong></p>
+                <p>Jawabanmu: <strong className={item.correct ? 'text-[#328500]' : 'text-[#d64b78]'}>{item.given}</strong></p>
                 <p className="mt-1">Jawaban benar: <strong className="text-ink">{item.answer}</strong></p>
                 <p className="mt-2">💡 {item.explanation}</p>
               </div>
@@ -391,3 +656,5 @@ function QuizResult({ run, onRetry, onExit }) {
     </section>
   );
 }
+
+

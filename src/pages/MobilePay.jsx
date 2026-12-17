@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import { invokeFunction, isSupabaseConfigured, SUPABASE_CONFIG_HINT } from '../lib/supabaseClient';
-import { successChime } from '../lib/sfx';
 
 const rupiah = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value || 0);
 
@@ -49,7 +48,6 @@ export default function MobilePay() {
       const data = await invokeFunction('confirm-payment', { order_id: orderId });
       setOrder((current) => ({ ...current, ...data, status: 'paid' }));
       setStep('paid');
-      successChime();
     } catch (err) {
       setError(err.message);
       setStep('ready');

@@ -36,9 +36,20 @@ export const subjects = [
 
 export const mc = (question, options, answer, explanation) => ({ type: 'Pilihan ganda', question, options, answer, explanation });
 export const tf = (question, answer, explanation) => ({ type: 'Benar atau salah', question, options: ['Benar', 'Salah'], answer, explanation });
-export const short = (question, answer, explanation) => ({ type: 'Isian singkat', question, answer, explanation });
-export const wordOrder = (question, answer, explanation) => ({ type: 'Susun kata', question, answer, explanation });
+export const short = (question, answer, explanation, hint) => ({ type: 'Isian singkat', question, answer, explanation, hint });
 export const story = (question, options, answer, explanation) => ({ type: 'Soal cerita', question, options, answer, explanation });
+
+/** Susun kata: `words` diacak di layar, `answer` = kalimat benar (kata dipisah spasi). */
+export const order = (question, words, answer, explanation) => ({ type: 'Susun kata', question, words, answer, explanation });
+
+/** Menjodohkan: `pairs` = [[kiri, kanan], ...]. Siswa menjodohkan setiap pasangan. */
+export const match = (question, pairs, explanation) => ({
+  type: 'Menjodohkan',
+  question,
+  pairs: pairs.map(([left, right]) => ({ left, right })),
+  answer: Object.fromEntries(pairs.map(([left, right]) => [left, right])),
+  explanation,
+});
 
 export const questionSets = {
   indonesia: [
@@ -48,12 +59,12 @@ export const questionSets = {
     mc('Kata yang dimulai dengan huruf M adalah ...', ['meja', 'sapi', 'bola'], 'meja', 'Meja diawali dengan huruf M.'),
     mc('Lawan kata “besar” adalah ...', ['tinggi', 'kecil', 'panjang'], 'kecil', 'Lawan kata besar adalah kecil.'),
     tf('Kata “mata” memiliki dua suku kata.', 'Benar', 'Kata mata dibaca ma-ta, jadi ada dua suku kata.'),
-    mc('Kalimat yang diakhiri tanda tanya adalah ...', ['Siapa namamu?', 'Namaku Rani.', 'Ayo belajar.'], 'Siapa namamu?', 'Tanda tanya dipakai untuk mengakhiri kalimat pertanyaan.'),
-    short('Huruf pertama pada kata “rumah” adalah ...', 'r', 'Kata rumah dimulai dengan huruf R.'),
+    order('Susun kata-kata ini menjadi kalimat yang benar.', ['minum', 'Adik', 'air'], 'Adik minum air', 'Kalimat yang benar adalah “Adik minum air”.'),
+    short('Huruf pertama pada kata “rumah” adalah ...', 'r', 'Kata rumah dimulai dengan huruf R.', 'Perhatikan huruf paling depan.'),
     mc('Kata yang tepat untuk melengkapi: “Adik minum ...”', ['air', 'kursi', 'buku'], 'air', 'Kita minum air.'),
     tf('Kata “buku” dan “muku” memiliki arti yang sama.', 'Salah', 'Buku memiliki arti, sedangkan muku bukan kata yang tepat.'),
-    mc('Manakah yang termasuk nama hewan?', ['kucing', 'pensil', 'piring'], 'kucing', 'Kucing adalah nama hewan.'),
-    wordOrder('Susun suku kata “bo” dan “la” menjadi ...', 'bola', 'Bo + la menjadi bola.'),
+    match('Jodohkan benda dengan kegunaannya.', [['Pensil', 'untuk menulis'], ['Payung', 'untuk menahan hujan'], ['Sepatu', 'untuk alas kaki']], 'Setiap benda punya kegunaan masing-masing.'),
+    order('Susun suku kata ini menjadi kata yang benar.', ['la', 'bo'], 'bola', 'Bo + la menjadi bola.'),
     mc('Kalimat yang sopan adalah ...', ['Tolong ambilkan buku.', 'Cepat ambil!', 'Pergi sana!'], 'Tolong ambilkan buku.', 'Kata tolong membuat permintaan terdengar sopan.'),
     tf('Tanda titik digunakan di akhir kalimat berita.', 'Benar', 'Kalimat berita biasanya diakhiri tanda titik.'),
     mc('Kata yang artinya sama dengan “senang” adalah ...', ['gembira', 'sedih', 'marah'], 'gembira', 'Senang dan gembira memiliki arti yang mirip.'),
@@ -67,11 +78,11 @@ export const questionSets = {
     tf('10 − 0 hasilnya 10.', 'Benar', 'Mengurangi nol tidak mengubah jumlah.'),
     mc('Bentuk yang memiliki 3 sisi adalah ...', ['lingkaran', 'segitiga', 'persegi'], 'segitiga', 'Segitiga memiliki tiga sisi.'),
     short('2 + 5 = ...', '7', 'Dua ditambah lima sama dengan tujuh.'),
-    mc('Bilangan yang paling kecil adalah ...', ['12', '9', '15'], '9', 'Di antara 12, 9, dan 15, angka 9 paling kecil.'),
+    order('Susun angka dari yang paling kecil ke paling besar.', ['12', '9', '15'], '9 12 15', 'Urutan dari kecil ke besar adalah 9, 12, 15.'),
     tf('Satu minggu terdiri dari 7 hari.', 'Benar', 'Ada tujuh hari dalam satu minggu.'),
     mc('Rani punya 9 kelereng. Ia memberi 2 kepada Budi. Sisa kelereng Rani ...', ['7', '11', '6'], '7', '9 − 2 = 7 kelereng.'),
     short('Angka sebelum 10 adalah ...', '9', 'Angka sebelum 10 adalah 9.'),
-    mc('Benda yang biasanya lebih panjang adalah ...', ['penghapus', 'pensil', 'kancing'], 'pensil', 'Pensil umumnya lebih panjang daripada penghapus dan kancing.'),
+    match('Jodohkan bangun datar dengan jumlah sisinya.', [['Segitiga', '3 sisi'], ['Persegi', '4 sisi'], ['Lingkaran', '1 sisi lengkung']], 'Segitiga 3 sisi, persegi 4 sisi, lingkaran memiliki satu sisi lengkung.'),
     tf('4 + 4 sama dengan 9.', 'Salah', '4 + 4 = 8.'),
     mc('Jika sekarang pagi, waktu setelah pagi adalah ...', ['siang', 'malam', 'dini hari'], 'siang', 'Urutannya pagi, siang, sore, lalu malam.'),
   ],
@@ -84,11 +95,11 @@ export const questionSets = {
     tf('Matahari memberi cahaya dan rasa hangat.', 'Benar', 'Matahari adalah sumber cahaya dan panas alami.'),
     mc('Saat hujan, benda yang membantu kita tetap kering adalah ...', ['payung', 'kipas', 'topi pesta'], 'payung', 'Payung melindungi kita dari air hujan.'),
     short('Hewan yang menghasilkan susu dan memiliki empat kaki: ...', 'sapi', 'Sapi dapat menghasilkan susu.'),
-    mc('Kita mencium aroma menggunakan ...', ['hidung', 'mata', 'tangan'], 'hidung', 'Hidung membantu kita mencium bau.'),
+    match('Jodohkan alat indra dengan fungsinya.', [['Mata', 'melihat'], ['Telinga', 'mendengar'], ['Hidung', 'mencium bau']], 'Mata untuk melihat, telinga untuk mendengar, hidung untuk mencium bau.'),
     tf('Semua hewan dapat hidup tanpa makan.', 'Salah', 'Hewan membutuhkan makanan untuk hidup.'),
     mc('Tempat yang baik untuk membuang sampah adalah ...', ['tempat sampah', 'selokan', 'halaman'], 'tempat sampah', 'Sampah dibuang ke tempat sampah agar lingkungan bersih.'),
     short('Bagian tubuh untuk berjalan adalah ...', 'kaki', 'Kaki membantu kita berdiri dan berjalan.'),
-    mc('Hewan yang berkembang biak dengan bertelur adalah ...', ['ayam', 'kucing', 'sapi'], 'ayam', 'Ayam berkembang biak dengan bertelur.'),
+    order('Susun kata-kata ini menjadi kalimat yang benar.', ['berkembang biak', 'Ayam', 'dengan', 'bertelur'], 'Ayam berkembang biak dengan bertelur', 'Ayam berkembang biak dengan bertelur.'),
     tf('Kita perlu mencuci tangan sebelum makan.', 'Benar', 'Mencuci tangan membantu menjaga kebersihan.'),
     mc('Langit biasanya tampak gelap dan berawan saat ...', ['akan hujan', 'sedang cerah', 'malam berbintang'], 'akan hujan', 'Awan gelap sering menjadi tanda hujan akan turun.'),
   ],
@@ -97,9 +108,9 @@ export const questionSets = {
     tf('Kita harus mendengarkan saat teman berbicara.', 'Benar', 'Mendengarkan menunjukkan sikap menghargai.'),
     short('Bekerja bersama untuk membersihkan kelas disebut ...', 'gotong royong', 'Gotong royong adalah bekerja bersama-sama.'),
     mc('Jika meminjam barang teman, kita harus ...', ['menjaga dan mengembalikannya', 'menyembunyikannya', 'membawanya pulang'], 'menjaga dan mengembalikannya', 'Barang pinjaman harus dijaga dan dikembalikan.'),
-    mc('Contoh aturan di sekolah adalah ...', ['datang tepat waktu', 'mencoret meja', 'berlari di kelas'], 'datang tepat waktu', 'Datang tepat waktu termasuk menaati aturan sekolah.'),
+    order('Susun kata-kata ini menjadi contoh aturan sekolah.', ['tepat waktu', 'Datang', 'ke sekolah'], 'Datang tepat waktu ke sekolah', 'Datang tepat waktu adalah contoh menaati aturan sekolah.'),
     tf('Teman yang berbeda kesukaan tidak boleh diajak bermain.', 'Salah', 'Kita tetap berteman dan menghargai perbedaan.'),
-    mc('Saat melihat teman kesulitan, kita sebaiknya ...', ['menawarkan bantuan', 'menertawakan', 'membiarkannya'], 'menawarkan bantuan', 'Menolong teman adalah sikap peduli.'),
+    match('Jodohkan sikap baik dengan contohnya.', [['Menghargai', 'mendengarkan teman berbicara'], ['Menolong', 'membantu teman kesulitan'], ['Jujur', 'mengembalikan barang teman']], 'Sikap baik tercermin dari perbuatan sehari-hari.'),
     short('Sebelum masuk rumah orang lain, kita sebaiknya ...', 'mengetuk pintu', 'Mengetuk pintu menunjukkan sikap sopan.'),
     mc('Keputusan bersama sebaiknya dibuat dengan ...', ['musyawarah', 'memaksa', 'bertengkar'], 'musyawarah', 'Musyawarah membantu mencari kesepakatan bersama.'),
     tf('Menjaga kebersihan kelas adalah tanggung jawab bersama.', 'Benar', 'Semua warga kelas dapat menjaga kebersihan.'),
@@ -116,9 +127,9 @@ export const questionSets = {
     mc('Saat menemukan barang milik teman, kita sebaiknya ...', ['mengembalikan kepada pemiliknya', 'menyimpannya', 'membuangnya'], 'mengembalikan kepada pemiliknya', 'Mengembalikan barang menunjukkan sikap jujur.'),
     mc('Sikap yang baik saat orang lain beribadah adalah ...', ['menghormati dan tidak mengganggu', 'berisik', 'mengejek'], 'menghormati dan tidak mengganggu', 'Kita menghormati orang lain yang sedang beribadah.'),
     tf('Membantu teman yang kesulitan adalah perbuatan baik.', 'Benar', 'Saling membantu membuat kita hidup rukun.'),
-    mc('Jika diberi tugas merapikan mainan, kita harus ...', ['menyelesaikannya', 'meninggalkannya', 'menyuruh orang lain'], 'menyelesaikannya', 'Menyelesaikan tugas menunjukkan tanggung jawab.'),
+    order('Susun kata-kata ini menjadi kalimat yang benar.', ['menyelesaikan', 'Aku', 'tugas', 'dengan baik'], 'Aku menyelesaikan tugas dengan baik', 'Menyelesaikan tugas menunjukkan tanggung jawab.'),
     short('Kepada orang tua, kita harus bersikap ...', 'hormat', 'Kita menghormati dan menyayangi orang tua.'),
-    mc('Saat teman berbicara, sikap yang baik adalah ...', ['mendengarkan', 'memotong terus', 'berteriak'], 'mendengarkan', 'Mendengarkan adalah bentuk menghargai orang lain.'),
+    match('Jodohkan ucapan sopan dengan saat penggunaannya.', [['Terima kasih', 'saat dibantu'], ['Maaf', 'saat berbuat salah'], ['Tolong', 'saat meminta bantuan']], 'Ucapan sopan membuat orang lain merasa dihargai.'),
     tf('Kita boleh mengambil barang orang lain tanpa izin.', 'Salah', 'Kita perlu meminta izin dan tidak mengambil barang tanpa izin.'),
     mc('Contoh menjaga kebersihan diri adalah ...', ['mandi dengan teratur', 'tidak mencuci tangan', 'memakai baju kotor'], 'mandi dengan teratur', 'Mandi teratur membantu menjaga kebersihan tubuh.'),
     short('Jika meminjam barang, setelah selesai kita harus ...', 'mengembalikan', 'Barang yang dipinjam harus dikembalikan kepada pemiliknya.'),
@@ -131,13 +142,13 @@ export const questionSets = {
     tf('“Cat” dalam bahasa Indonesia artinya kucing.', 'Benar', 'Cat berarti kucing.'),
     short('Bahasa Inggris dari “halo” adalah ...', 'hello', 'Hello berarti halo.'),
     mc('“One, two, ...”', ['three', 'five', 'seven'], 'three', 'Setelah one dan two adalah three.'),
-    mc('Buah “apple” berwarna ...', ['red', 'blue', 'purple'], 'red', 'Apel sering berwarna merah. Red artinya merah.'),
+    match('Jodohkan warna bahasa Inggris dengan artinya.', [['Red', 'merah'], ['Blue', 'biru'], ['Green', 'hijau']], 'Red = merah, blue = biru, green = hijau.'),
     tf('“Blue” artinya hijau.', 'Salah', 'Blue artinya biru.'),
     mc('Bahasa Inggris dari “anjing” adalah ...', ['dog', 'duck', 'fish'], 'dog', 'Dog artinya anjing.'),
     short('Bahasa Inggris dari “satu” adalah ...', 'one', 'One berarti satu.'),
     mc('Kita mengucapkan “Good morning” pada ...', ['pagi hari', 'tengah malam', 'sore hari'], 'pagi hari', 'Good morning berarti selamat pagi.'),
     tf('“Banana” artinya pisang.', 'Benar', 'Banana berarti pisang.'),
-    mc('Warna daun biasanya ...', ['green', 'pink', 'black'], 'green', 'Green berarti hijau.'),
+    order('Susun kata bahasa Inggris ini menjadi kalimat yang benar.', ['is', 'The', 'green', 'leaf'], 'The leaf is green', 'The leaf is green artinya daun itu berwarna hijau.'),
     short('“Thank you” artinya ...', 'terima kasih', 'Thank you berarti terima kasih.'),
     mc('Hari setelah Monday adalah ...', ['Tuesday', 'Sunday', 'Friday'], 'Tuesday', 'Tuesday adalah hari setelah Monday.'),
     tf('“Goodbye” digunakan saat berpamitan.', 'Benar', 'Goodbye berarti selamat tinggal atau sampai jumpa.'),

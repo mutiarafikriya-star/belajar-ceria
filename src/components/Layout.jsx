@@ -1,6 +1,7 @@
 import Navbar from './Navbar';
 import BottomNav from './BottomNav';
 import ConfigNotice from './ConfigNotice';
+import OfflineStatusBar from './OfflineStatusBar';
 
 export default function Layout({ children, footer = false }) {
   return (
@@ -8,6 +9,7 @@ export default function Layout({ children, footer = false }) {
       <Navbar />
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:px-8">
         <ConfigNotice />
+        <OfflineStatusBar />
         {children}
       </main>
       {footer && (

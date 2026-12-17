@@ -4,7 +4,6 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../context/AuthContext';
 import { invokeFunction, SUPABASE_CONFIG_HINT } from '../lib/supabaseClient';
 import { PREMIUM_PACKAGE, PREMIUM_PRICE_LABEL } from '../data/subjects';
-import { successChime } from '../lib/sfx';
 import Icon from './Icon';
 
 const rupiah = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value || 0);
@@ -36,7 +35,6 @@ export default function QrisModal({ open, reason, onClose }) {
     if (!open) return;
     if (isPremium && step !== 'paid') {
       setStep('paid');
-      successChime();
     }
   }, [isPremium, open, step]);
 

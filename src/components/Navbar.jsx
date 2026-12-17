@@ -1,7 +1,6 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { usePremium } from '../context/PremiumContext';
-import AudioPlayer from './AudioPlayer';
 import Icon from './Icon';
 
 const navLinkClass = ({ isActive }) =>
@@ -41,6 +40,7 @@ export default function Navbar() {
               Mata Pelajaran
             </button>
             <NavLink to="/progres" className={navLinkClass}>Progres</NavLink>
+            <NavLink to="/tanya-jawab" className={navLinkClass}>Tanya Jawab</NavLink>
           </nav>
         ) : (
           <span className="hidden text-sm font-extrabold text-purple sm:block">Sahabat belajar kelas 1–3</span>
@@ -87,7 +87,6 @@ export default function Navbar() {
               </Link>
             </>
           )}
-          <AudioPlayer compact={!user} />
         </div>
       </div>
     </header>

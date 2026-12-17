@@ -1,0 +1,26 @@
+{
+  "name": "Belajar Ceria — sahabat belajar kelas 1–3 SD",
+  "short_name": "Belajar Ceria",
+  "description": "Materi, latihan soal, dan tanya jawab untuk siswa kelas 1–3 SD. Akun Premium bisa dibuka tanpa internet.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fdf7ff",
+  "theme_color": "#7c5df9",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/assets/home-mascot.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/welcome-students.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "maskable"
+    }
+  ]
+}

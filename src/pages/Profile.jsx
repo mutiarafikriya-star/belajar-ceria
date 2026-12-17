@@ -6,6 +6,8 @@ import PageLoader from '../components/PageLoader';
 import { useAuth } from '../context/AuthContext';
 import { usePremium } from '../context/PremiumContext';
 import { PREMIUM_PRICE_LABEL } from '../data/subjects';
+import { ANSWER_TIME_OPTIONS, useSettings } from '../lib/settings';
+import { enableOfflineAccess, useOfflineStatus } from '../lib/offline';
 
 export default function Profile() {
   const { user, loading, profile, isPremium, grade, displayName, totalStars, history, updateFullName, setGrade, resetProgress, signOut } = useAuth();
@@ -16,6 +18,10 @@ export default function Profile() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [settings, updateSettings] = useSettings(user?.id);
+  const offline = useOfflineStatus();
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [offlineMessage, setOfflineMessage] = useState('');
 
   if (loading) return (
     <Layout>
@@ -45,6 +51,14 @@ export default function Profile() {
   async function handleSignOut() {
     await signOut();
     navigate('/', { replace: true });
+  }
+
+  async function handleDownloadOffline() {
+    setOfflineBusy(true);
+    setOfflineMessage('');
+    const result = await enableOfflineAccess();
+    setOfflineBusy(false);
+    setOfflineMessage(result.ok ? 'Materi berhasil disimpan. Aplikasi bisa dibuka tanpa internet.' : result.reason);
   }
 
   return (
@@ -136,6 +150,85 @@ export default function Profile() {
               </button>
             </div>
           )}
+
+          <div className="mt-7 rounded-[1.5rem] border-2 border-purple-100 p-5">
+            <p className="flex items-center gap-2 font-display text-lg font-bold">
+              <Icon name="tune" className="text-[22px] text-purple" /> Pengaturan belajar
+            </p>
+
+            <div className="mt-4">
+              <label htmlFor="answer-time" className="mb-1.5 block text-sm font-extrabold">Waktu menjawab per soal</label>
+              <select
+                id="answer-time"
+                value={settings.answerTimeSeconds}
+                onChange={(event) => updateSettings({ answerTimeSeconds: Number(event.target.value) })}
+                className="focus-ring h-12 w-full rounded-2xl border-2 border-purple-100 bg-white px-4 text-sm font-bold text-ink"
+              >
+                {ANSWER_TIME_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-xs font-semibold text-muted">
+                Klien (pengguna/guru) menentukan sendiri batas waktu tiap soal. Saat waktu habis, latihan otomatis lanjut ke soal berikutnya.
+              </p>
+            </div>
+
+            <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-canvas p-3.5">
+              <span className="text-sm font-bold text-ink">
+                Kunci satu tab
+                <span className="mt-0.5 block text-xs font-semibold text-muted">Tab lain diblokir supaya fokus belajar.</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.singleTab}
+                onChange={(event) => updateSettings({ singleTab: event.target.checked })}
+                className="h-6 w-6 shrink-0 accent-purple"
+              />
+            </label>
+
+            <div className="mt-4 rounded-2xl bg-[#f5efff] p-4">
+              <p className="flex items-center gap-2 text-sm font-extrabold text-ink">
+                <Icon name="download_for_offline" className="text-[20px] text-purple" /> Akses offline
+              </p>
+              {isPremium ? (
+                <>
+                  <p className="mt-1 text-xs font-semibold leading-5 text-muted">
+                    {offline.active && offline.cachedFiles > 0
+                      ? `Aktif — ${offline.cachedFiles} berkas tersimpan di perangkat ini.`
+                      : 'Materi belum diunduh. Tekan tombol di bawah agar bisa dibuka tanpa internet.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleDownloadOffline}
+                    disabled={offlineBusy}
+                    className="btn-press mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-purple font-extrabold text-white shadow-[0_4px_0_#491cc5] disabled:opacity-60"
+                  >
+                    <Icon name={offlineBusy ? 'progress_activity' : 'cloud_download'} className={`text-[20px] ${offlineBusy ? 'animate-spin' : ''}`} />
+                    {offlineBusy ? 'Menyimpan materi…' : 'Unduh untuk offline'}
+                  </button>
+                  {!offline.supported && (
+                    <p className="mt-2 text-xs font-bold text-[#b03b60]">Browser ini belum mendukung mode offline.</p>
+                  )}
+                  {offlineMessage && (
+                    <p className="mt-2 text-xs font-bold text-[#2f7a00]">{offlineMessage}</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-xs font-semibold leading-5 text-muted">
+                    Akses offline hanya untuk akun berbayar (Premium). Setelah Premium aktif, tombol unduh akan muncul di sini.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openUpgradeModal('Akses offline (buka materi tanpa internet) khusus akun Premium.')}
+                    className="btn-press mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#c45100] font-extrabold text-white shadow-[0_4px_0_#873500]"
+                  >
+                    <Icon name="workspace_premium" className="text-[20px]" /> Buka Premium {PREMIUM_PRICE_LABEL}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
 
           <div className="mt-7 rounded-2xl bg-canvas p-4">
             <p className="flex items-center gap-2 font-extrabold">
